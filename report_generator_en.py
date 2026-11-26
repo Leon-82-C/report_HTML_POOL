@@ -9,7 +9,6 @@ import sys
 import argparse
 import shutil
 from pathlib import Path
-from datetime import datetime
 import re
 import base64
 import html as html_module
@@ -31,7 +30,6 @@ class CRISPRReportGeneratorEN:
         self.project_name = project_name if project_name else "sgRNA Library Analysis Report"
         self.report_title = ""
         self.project_id = project_id or self._detect_project_id()
-        self.report_date = datetime.now().strftime("%Y-%m-%d")
         self.protocol_number = protocol_number
         self.sample_name = sample_name
 
@@ -809,10 +807,6 @@ class CRISPRReportGeneratorEN:
                             <span class="report-meta-label">Report Type</span>
                             <span class="report-meta-value">{self.project_name}</span>
                         </div>
-                                                <div class="report-meta-row">
-                            <span class="report-meta-label">Report Date</span>
-                            <span class="report-meta-value">{self.report_date}</span>
-                        </div>
                     </div>
                 </div>
             </header>
@@ -1108,14 +1102,18 @@ class CRISPRReportGeneratorEN:
                         rename_map[old_col] = new_col
                     except Exception:
                         pass
+            # Coverage Rate (%): percentage of detected gRNAs among total gRNAs
+            # Calculate directly from Total_sgrnas and Zero_sgrnas to avoid Percentage2 format (percentage vs decimal) ambiguity
+            if 'Total_sgrnas' in self.mapping_result.columns and 'Zero_sgrnas' in self.mapping_result.columns:
+                try:
+                    total = pd.to_numeric(self.mapping_result['Total_sgrnas'], errors='coerce')
+                    zero = pd.to_numeric(self.mapping_result['Zero_sgrnas'], errors='coerce')
+                    self.mapping_result['Coverage Rate (%)'] = ((total - zero) / total * 100).round(2)
+                except Exception:
+                    pass
+            # Drop Percentage2 if present
             if 'Percentage2' in self.mapping_result.columns:
                 try:
-                    raw = self.mapping_result['Percentage2'].astype(str).str.replace('%', '', regex=False)
-                    p2 = pd.to_numeric(raw, errors='coerce')
-                    if p2.max() > 1:
-                        self.mapping_result['Coverage Rate (%)'] = (100 - p2).round(2)
-                    else:
-                        self.mapping_result['Coverage Rate (%)'] = ((1 - p2) * 100).round(2)
                     self.mapping_result = self.mapping_result.drop(columns=['Percentage2'])
                 except Exception:
                     pass
@@ -1799,10 +1797,163 @@ th .sort-indicator::before { content: "\\2195"; }
 th.sorted-asc .sort-indicator::before { content: "\\2191"; opacity: 1; color: #da1e33; }
 th.sorted-desc .sort-indicator::before { content: "\\2193"; opacity: 1; color: #da1e33; }
 
+/* ========== 打印 / 导出 PDF：显示修复（不改变展示内容量） ========== */
+@page {
+    size: A4 portrait;
+    margin: 12mm 8mm 14mm 8mm;
+}
+
 @media print {
-    .toc-sidebar, #goTopBtn { display: none !important; }
-    .main-content { margin: 0 !important; padding: 20px !important; }
-    .image-viewer img { max-width: 100% !important; max-height: none !important; page-break-inside: avoid; }
+    /* 保留背景色；表头同时改用深字浅底，避免白字消失 */
+    html, body {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+    body {
+        background: #fff !important;
+        padding: 0 !important;
+    }
+
+    /* 屏幕专用控件不打印（分页控件、选项卡标签保持原有显示） */
+    .toc-sidebar,
+    .fixed-top-nav,
+    #goTopBtn,
+    .modern-table-toolbar,
+    .filter-modal,
+    .sort-indicator,
+    .download-icon,
+    .image-tabs-wrapper,
+    .image-list-sidebar,
+    .group-toggle,
+    .button_prev,
+    .button_next {
+        display: none !important;
+    }
+
+    /* 取消正文左右留白 */
+    .main-content,
+    .report-container {
+        margin: 0 !important;
+        padding: 0 !important;
+        max-width: none !important;
+        width: 100% !important;
+        min-height: 0 !important;
+    }
+
+    /* 解除滚动 / 固定高度容器的裁剪，避免数据框右侧列被切掉 */
+    .table-responsive,
+    .modern-img-group,
+    .modern-img-view,
+    .modern-img-list,
+    .tab-content,
+    .image-viewer,
+    .image-viewer-large,
+    .image-container,
+    .image-group-card,
+    .image-group-content,
+    .image-selector-container,
+    .report-section,
+    .report-section-wrap,
+    .stats-grid {
+        overflow: visible !important;
+        max-height: none !important;
+        box-shadow: none !important;
+    }
+
+    /* ---------- 数据表：不裁列、表头跨页重复 ---------- */
+    .table-responsive {
+        width: 100% !important;
+        margin: 6px 0 10px !important;
+    }
+    table {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        table-layout: fixed !important;
+        border-collapse: collapse !important;
+    }
+    table.gy,
+    table.table,
+    table.data-table {
+        font-size: 8pt !important;
+        line-height: 1.3 !important;
+        break-inside: auto !important;
+    }
+    table th,
+    table td,
+    .gy th,
+    .gy td,
+    .data-table th,
+    .data-table td {
+        white-space: normal !important;
+        word-break: break-word !important;
+        overflow-wrap: anywhere !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        padding: 2px 3px !important;
+        border: 1px solid #9aa3ad !important;
+        vertical-align: middle !important;
+    }
+    .gy.fixed-first-col {
+        width: 100% !important;
+        min-width: 0 !important;
+        table-layout: fixed !important;
+    }
+    .gy.fixed-first-col th:first-child,
+    .gy.fixed-first-col td:first-child {
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+    }
+
+    thead,
+    table thead {
+        display: table-header-group !important;
+        background: #eef1f4 !important;
+        color: #1f2933 !important;
+    }
+    tfoot {
+        display: table-footer-group !important;
+    }
+    table thead th,
+    .gy th {
+        background: #eef1f4 !important;
+        color: #1f2933 !important;
+        font-weight: 700 !important;
+        text-align: center !important;
+        border: 1px solid #7d8791 !important;
+    }
+    table tbody tr,
+    table thead tr {
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+    }
+
+    /* 图片维持原有展示方式，仅保证不被页面边界裁掉 */
+    img,
+    svg {
+        max-width: 100% !important;
+    }
+    .image-container.fullscreen-div {
+        position: static !important;
+        background: transparent !important;
+        display: block !important;
+    }
+
+    h1, h2, h3, h4,
+    .section-title-modern,
+    .subtitle-red,
+    .subtitle-black {
+        break-after: avoid !important;
+        page-break-after: avoid !important;
+    }
+    a {
+        color: #1f2933 !important;
+        text-decoration: none !important;
+    }
 }
 '''
 
